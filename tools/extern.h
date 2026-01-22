@@ -21,7 +21,7 @@ struct blob {
 	size_t len;
 };
 
-#define TOKEN_OPT	"CDGILPRSVabcdefi:k:l:m:n:p:ru"
+#define TOKEN_OPT	"CDGILPRSVabcdefi:k:l:m:n:p:ruw"
 
 #define FLAG_DEBUG	0x001
 #define FLAG_QUIET	0x002
@@ -32,6 +32,7 @@ struct blob {
 #define FLAG_UP		0x040
 #define FLAG_LARGEBLOB	0x080
 #define FLAG_CD		0x100
+#define FLAG_WEBAUTHN	0x200
 
 #define PINBUF_LEN	256
 

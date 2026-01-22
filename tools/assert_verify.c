@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "fido/param.h"
 #include <fido.h>
 #include <fido/es256.h>
 #include <fido/es384.h>
@@ -29,8 +30,10 @@ prepare_assert(FILE *in_f, int flags)
 	struct blob authdata;
 	struct blob sig;
 	char *rpid = NULL;
+	int ext;
 	int r;
 
+	ext = 0;
 	memset(&cdh, 0, sizeof(cdh));
 	memset(&authdata, 0, sizeof(authdata));
 	memset(&sig, 0, sizeof(sig));
@@ -74,8 +77,15 @@ prepare_assert(FILE *in_f, int flags)
 			errx(1, "fido_assert_set_uv: %s", fido_strerr(r));
 	}
 	if (flags & FLAG_HMAC) {
-		if ((r = fido_assert_set_extensions(assert,
-		    FIDO_EXT_HMAC_SECRET)) != FIDO_OK)
+		ext |= FIDO_EXT_HMAC_SECRET;
+	}
+	if (flags & FLAG_WEBAUTHN) {
+		ext |= FIDO_EXT_WEBAUTHN;
+		// TODO: where should this be actually set?
+	}
+
+	if (ext != 0) {
+		if ((r = fido_assert_set_extensions(assert, ext)) != FIDO_OK)
 			errx(1, "fido_assert_set_extensions: %s",
 			    fido_strerr(r));
 	}
@@ -160,7 +170,7 @@ assert_verify(int argc, char **argv)
 	int ch;
 	int r;
 
-	while ((ch = getopt(argc, argv, "dhi:pv")) != -1) {
+	while ((ch = getopt(argc, argv, "dhi:pvw")) != -1) {
 		switch (ch) {
 		case 'd':
 			flags |= FLAG_DEBUG;
@@ -176,6 +186,9 @@ assert_verify(int argc, char **argv)
 			break;
 		case 'v':
 			flags |= FLAG_UV;
+			break;
+		case 'w':
+			flags |= FLAG_WEBAUTHN;
 			break;
 		default:
 			usage();

@@ -7,9 +7,11 @@
 
 #include <openssl/sha.h>
 
+#include "blob.h"
 #include "extern.h"
 #include "fido.h"
 #include "fido/es256.h"
+#include "fido/param.h"
 #include "fido/rs256.h"
 #include "fido/eddsa.h"
 
@@ -394,7 +396,7 @@ static int
 check_extensions(int authdata_ext, int ext)
 {
 	/* XXX: largeBlobKey is not part of extensions map */
-	ext &= ~FIDO_EXT_LARGEBLOB_KEY;
+	ext &= ~(FIDO_EXT_LARGEBLOB_KEY | FIDO_EXT_WEBAUTHN);
 	if (authdata_ext != ext) {
 		fido_log_debug("%s: authdata_ext=0x%x != ext=0x%x", __func__,
 		    authdata_ext, ext);
@@ -405,19 +407,40 @@ check_extensions(int authdata_ext, int ext)
 }
 
 static int
+get_sha256_hash(fido_blob_t *dgst, const fido_blob_t *data)
+{
+	const EVP_MD	*md;
+	EVP_MD_CTX	*ctx = NULL;
+
+	if (dgst->len < SHA256_DIGEST_LENGTH ||
+	    (md = EVP_sha256()) == NULL ||
+	    (ctx = EVP_MD_CTX_new()) == NULL ||
+	    EVP_DigestInit_ex(ctx, md, NULL) != 1 ||
+	    EVP_DigestUpdate(ctx, data->ptr, data->len) != 1 ||
+	    EVP_DigestFinal_ex(ctx, dgst->ptr, NULL) != 1) {
+		EVP_MD_CTX_free(ctx);
+		return (-1);
+	}
+	dgst->len = SHA256_DIGEST_LENGTH;
+
+	EVP_MD_CTX_free(ctx);
+
+	return (0);
+}
+
+static int
 get_es256_hash(fido_blob_t *dgst, const fido_blob_t *clientdata,
     const fido_blob_t *authdata)
 {
 	const EVP_MD	*md;
 	EVP_MD_CTX	*ctx = NULL;
-	(void)clientdata;
 
 	if (dgst->len < SHA256_DIGEST_LENGTH ||
 	    (md = EVP_sha256()) == NULL ||
 	    (ctx = EVP_MD_CTX_new()) == NULL ||
 	    EVP_DigestInit_ex(ctx, md, NULL) != 1 ||
 	    EVP_DigestUpdate(ctx, authdata->ptr, authdata->len) != 1 ||
-	    // EVP_DigestUpdate(ctx, clientdata->ptr, clientdata->len) != 1 ||
+	    EVP_DigestUpdate(ctx, clientdata->ptr, clientdata->len) != 1 ||
 	    EVP_DigestFinal_ex(ctx, dgst->ptr, NULL) != 1) {
 		EVP_MD_CTX_free(ctx);
 		return (-1);
@@ -511,6 +534,70 @@ fail:
 }
 
 int
+fido_get_signed_webauthn_hash(int cose_alg, fido_blob_t *dgst,
+    const fido_blob_t *clientdata, const fido_blob_t *authdata_cbor)
+{
+	cbor_item_t		*item = NULL;
+	unsigned char	 buf[SHA256_DIGEST_LENGTH];
+	fido_blob_t		 authdata;
+	fido_blob_t		 client_hash;
+	fido_blob_t		 *combined = NULL;
+	struct cbor_load_result	 cbor;
+	int			 ok = -1;
+
+	client_hash.ptr = buf;
+	client_hash.len = sizeof(buf);
+
+	fido_log_debug("%s: cose_alg=%d", __func__, cose_alg);
+
+	if ((item = cbor_load(authdata_cbor->ptr, authdata_cbor->len,
+	    &cbor)) == NULL || cbor_isa_bytestring(item) == false ||
+	    cbor_bytestring_is_definite(item) == false) {
+		fido_log_debug("%s: authdata", __func__);
+		goto fail;
+	}
+	authdata.ptr = cbor_bytestring_handle(item);
+	authdata.len = cbor_bytestring_length(item);
+
+	if (get_sha256_hash(&client_hash, clientdata) != 0) {
+		fido_log_debug("%s: client_hash", __func__);
+		goto fail;
+	}
+
+	if ((combined = fido_blob_new()) == NULL
+		|| fido_blob_set(combined, authdata.ptr, authdata.len) != 0
+		|| fido_blob_append(combined, client_hash.ptr, client_hash.len) != 0) {
+		fido_log_debug("%s: client_hash", __func__);
+		goto fail;
+	}
+
+	// This is a bit hacky but it les us reuse the exisitng get_*_hash funcitons
+	authdata.len = 0;
+
+	switch (cose_alg) {
+	case COSE_ES256:
+	case COSE_RS256:
+		ok = get_es256_hash(dgst, combined, &authdata);
+		break;
+	case COSE_ES384:
+		ok = get_es384_hash(dgst, combined, &authdata);
+		break;
+	case COSE_EDDSA:
+		ok = get_eddsa_hash(dgst, combined, &authdata);
+		break;
+	default:
+		fido_log_debug("%s: unknown cose_alg", __func__);
+		break;
+	}
+fail:
+	if (item != NULL)
+		cbor_decref(&item);
+	if (combined != NULL)
+		fido_blob_free(&combined);
+	return (ok);
+}
+
+int
 fido_assert_verify(const fido_assert_t *assert, size_t idx, int cose_alg,
     const void *pk)
 {
@@ -559,11 +646,20 @@ fido_assert_verify(const fido_assert_t *assert, size_t idx, int cose_alg,
 		goto out;
 	}
 
-	if (fido_get_signed_hash(cose_alg, &dgst, &assert->cdh,
+	if (assert->ext.mask & FIDO_EXT_WEBAUTHN) {
+		if (fido_get_signed_webauthn_hash(cose_alg, &dgst, &assert->cdh,
 	    &stmt->authdata_cbor) < 0) {
-		fido_log_debug("%s: fido_get_signed_hash", __func__);
-		r = FIDO_ERR_INTERNAL;
-		goto out;
+			fido_log_debug("%s: fido_get_signed_webauthn_hash", __func__);
+			r = FIDO_ERR_INTERNAL;
+			goto out;
+		}
+	} else {
+		if (fido_get_signed_hash(cose_alg, &dgst, &assert->cdh,
+	    &stmt->authdata_cbor) < 0) {
+				fido_log_debug("%s: fido_get_signed_hash", __func__);
+				r = FIDO_ERR_INTERNAL;
+				goto out;
+			}
 	}
 
 	switch (cose_alg) {
