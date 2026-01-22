@@ -167,10 +167,14 @@ print_assert(FILE *out_f, const fido_assert_t *assert, size_t idx, int flags)
 	char *key = NULL;
 	int r;
 
+	// this is where we can see the things neede to get output thingies
+	fprintf(out_f, "authdata_raw_len: %zu\n", fido_assert_authdata_raw_len(assert, idx));
 	r = base64_encode(fido_assert_clientdata_hash_ptr(assert),
 	    fido_assert_clientdata_hash_len(assert), &cdh);
+	// CBOR encoded authenticator data (base64 blob);
 	r |= base64_encode(fido_assert_authdata_ptr(assert, idx),
 	    fido_assert_authdata_len(assert, 0), &authdata);
+	// assertion signature (base64 blob);
 	r |= base64_encode(fido_assert_sig_ptr(assert, idx),
 	    fido_assert_sig_len(assert, idx), &sig);
 	if (flags & FLAG_RK)
@@ -279,6 +283,7 @@ assert_get(int argc, char **argv)
 
 	fido_init((flags & FLAG_DEBUG) ? FIDO_DEBUG : 0);
 
+	// assert data is prepped here
 	assert = prepare_assert(in_f, flags, &opt);
 
 	dev = open_dev(argv[0]);
@@ -306,12 +311,14 @@ assert_get(int argc, char **argv)
 		errx(1, "fido_dev_get_assert: %s", fido_strerr(r));
 
 	if (flags & FLAG_RK) {
+		printf("print flag_rk\n");
 		for (size_t idx = 0; idx < fido_assert_count(assert); idx++)
 			print_assert(out_f, assert, idx, flags);
 	} else {
 		if (fido_assert_count(assert) != 1)
 			errx(1, "fido_assert_count: %zu",
 			    fido_assert_count(assert));
+		printf("print no flag_rk\n");
 		print_assert(out_f, assert, 0, flags);
 	}
 

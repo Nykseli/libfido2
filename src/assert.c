@@ -7,6 +7,7 @@
 
 #include <openssl/sha.h>
 
+#include "extern.h"
 #include "fido.h"
 #include "fido/es256.h"
 #include "fido/rs256.h"
@@ -58,6 +59,9 @@ parse_assert_reply(const cbor_item_t *key, const cbor_item_t *val, void *arg)
 		fido_log_debug("%s: cbor type", __func__);
 		return (0); /* ignore */
 	}
+
+
+	fido_log_debug("Parsing assert reply");
 
 	switch (cbor_get_uint8(key)) {
 	case 1: /* credential id */
@@ -146,6 +150,7 @@ fido_dev_get_assert_tx(fido_dev_t *dev, fido_assert_t *assert,
 			goto fail;
 		}
 
+	fido_log_debug("%s: sending assert request?", __func__);
 	/* frame and transmit */
 	if (cbor_build_frame(cmd, argv, nitems(argv), &f) < 0 ||
 	    fido_tx(dev, CTAP_CMD_CBOR, f.ptr, f.len, ms) < 0) {
@@ -176,12 +181,17 @@ fido_dev_get_assert_rx(fido_dev_t *dev, fido_assert_t *assert, int *ms)
 		goto out;
 	}
 
+
+	fido_log_debug("%s: starting to read assert", __func__);
+
+	fido_log_debug("authdata_raw_len start of assert: %zu\n", fido_assert_sig_len(assert, 0));
 	if ((msglen = fido_rx(dev, CTAP_CMD_CBOR, msg, FIDO_MAXMSG, ms)) < 0) {
 		fido_log_debug("%s: fido_rx", __func__);
 		r = FIDO_ERR_RX;
 		goto out;
 	}
 
+	fido_log_debug("%s: starting to assert assert", __func__);
 	/* start with room for a single assertion */
 	if ((assert->stmt = calloc(1, sizeof(fido_assert_stmt))) == NULL) {
 		r = FIDO_ERR_INTERNAL;
@@ -197,6 +207,8 @@ fido_dev_get_assert_rx(fido_dev_t *dev, fido_assert_t *assert, int *ms)
 		goto out;
 	}
 
+	fido_log_debug("authdata_raw_len adjust of assert: %zu\n", fido_assert_sig_len(assert, 0));
+
 	/* parse the first assertion */
 	if ((r = cbor_parse_reply(msg, (size_t)msglen, &assert->stmt[0],
 	    parse_assert_reply)) != FIDO_OK) {
@@ -204,6 +216,7 @@ fido_dev_get_assert_rx(fido_dev_t *dev, fido_assert_t *assert, int *ms)
 		goto out;
 	}
 	assert->stmt_len = 1;
+	fido_log_debug("authdata_raw_len end of assert: %zu\n", fido_assert_sig_len(assert, 0));
 
 	r = FIDO_OK;
 out:
@@ -339,6 +352,8 @@ fido_dev_get_assert(fido_dev_t *dev, fido_assert_t *assert, const char *pin)
 		}
 	}
 
+	fido_log_debug("Before -G assert");
+
 	r = fido_dev_get_assert_wait(dev, assert, pk, ecdh, pin, &ms);
 	if (r == FIDO_OK && (assert->ext.mask & FIDO_EXT_HMAC_SECRET))
 		if (decrypt_hmac_secrets(dev, assert, ecdh) < 0) {
@@ -395,13 +410,14 @@ get_es256_hash(fido_blob_t *dgst, const fido_blob_t *clientdata,
 {
 	const EVP_MD	*md;
 	EVP_MD_CTX	*ctx = NULL;
+	(void)clientdata;
 
 	if (dgst->len < SHA256_DIGEST_LENGTH ||
 	    (md = EVP_sha256()) == NULL ||
 	    (ctx = EVP_MD_CTX_new()) == NULL ||
 	    EVP_DigestInit_ex(ctx, md, NULL) != 1 ||
 	    EVP_DigestUpdate(ctx, authdata->ptr, authdata->len) != 1 ||
-	    EVP_DigestUpdate(ctx, clientdata->ptr, clientdata->len) != 1 ||
+	    // EVP_DigestUpdate(ctx, clientdata->ptr, clientdata->len) != 1 ||
 	    EVP_DigestFinal_ex(ctx, dgst->ptr, NULL) != 1) {
 		EVP_MD_CTX_free(ctx);
 		return (-1);

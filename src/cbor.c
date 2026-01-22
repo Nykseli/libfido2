@@ -7,6 +7,7 @@
 
 #include <openssl/hmac.h>
 #include <openssl/sha.h>
+#include "extern.h"
 #include "fido.h"
 
 static int
@@ -1478,7 +1479,7 @@ cbor_decode_assert_authdata(const cbor_item_t *item, fido_blob_t *authdata_cbor,
 	}
 
 	/* XXX we should probably ensure that len == 0 at this point */
-
+	fido_log_debug("auth data assertion done");
 	return (FIDO_OK);
 }
 

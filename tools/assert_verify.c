@@ -196,6 +196,7 @@ assert_verify(int argc, char **argv)
 	fido_init((flags & FLAG_DEBUG) ? FIDO_DEBUG : 0);
 
 	pk = load_pubkey(type, argv[0]);
+	// assert verify things are setup here
 	assert = prepare_assert(in_f, flags);
 	if ((r = fido_assert_verify(assert, 0, type, pk)) != FIDO_OK)
 		errx(1, "fido_assert_verify: %s", fido_strerr(r));

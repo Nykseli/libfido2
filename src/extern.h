@@ -17,6 +17,9 @@
 #endif
 
 #include <stdint.h>
+// my builds started suddenly failing because EVP_PKEY is missing
+// adding this fixes this
+#include <openssl/types.h>
 
 #include "fido/types.h"
 #include "blob.h"

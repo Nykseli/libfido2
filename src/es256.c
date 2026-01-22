@@ -9,6 +9,7 @@
 #include <openssl/ecdsa.h>
 #include <openssl/obj_mac.h>
 
+#include "extern.h"
 #include "fido.h"
 #include "fido/es256.h"
 
@@ -500,11 +501,13 @@ es256_verify_sig(const fido_blob_t *dgst, EVP_PKEY *pkey,
 	EVP_PKEY_CTX	*pctx = NULL;
 	int		 ok = -1;
 
+	fido_log_debug("ver sig 1");
 	if (EVP_PKEY_base_id(pkey) != EVP_PKEY_EC) {
 		fido_log_debug("%s: EVP_PKEY_base_id", __func__);
 		goto fail;
 	}
 
+	fido_log_debug("ver sig 2");
 	if ((pctx = EVP_PKEY_CTX_new(pkey, NULL)) == NULL ||
 	    EVP_PKEY_verify_init(pctx) != 1 ||
 	    EVP_PKEY_verify(pctx, sig->ptr, sig->len, dgst->ptr,
@@ -513,6 +516,7 @@ es256_verify_sig(const fido_blob_t *dgst, EVP_PKEY *pkey,
 		goto fail;
 	}
 
+	fido_log_debug("ver sig 3");
 	ok = 0;
 fail:
 	EVP_PKEY_CTX_free(pctx);
@@ -527,9 +531,14 @@ es256_pk_verify_sig(const fido_blob_t *dgst, const es256_pk_t *pk,
 	EVP_PKEY	*pkey;
 	int		 ok = -1;
 
-	if ((pkey = es256_pk_to_EVP_PKEY(pk)) == NULL ||
-	    es256_verify_sig(dgst, pkey, sig) < 0) {
-		fido_log_debug("%s: es256_verify_sig", __func__);
+
+	if ((pkey = es256_pk_to_EVP_PKEY(pk)) == NULL) {
+		fido_log_debug("%s: es256_verify_sig 1", __func__);
+		goto fail;
+	}
+
+	if (es256_verify_sig(dgst, pkey, sig) < 0) {
+		fido_log_debug("%s: es256_verify_sig 2", __func__);
 		goto fail;
 	}
 

@@ -227,6 +227,7 @@ typedef struct fido_assert_ext {
 	fido_blob_t hmac_salt;           /* optional hmac-secret salt */
 } fido_assert_ext_t;
 
+// assert type defined here
 typedef struct fido_assert {
 	char              *rp_id;        /* relying party id */
 	char              *appid;        /* winhello u2f appid */
